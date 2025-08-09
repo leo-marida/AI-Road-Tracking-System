@@ -36,8 +36,16 @@ Dataset: The model was trained on a large and diverse dataset curated via Robofl
 Training: The training process focused on optimizing for high mAP (mean Average Precision) and Recall, ensuring the model could not only accurately classify vehicles but also detect a high percentage of them in any given frame. This rigorous training is directly responsible for the tracker's ability to generalize to new, unseen driving environments.
 
 
+The driving_video was the input.
+The track_output was the output.
+
+
+
 Installation
 
 Open google.colab.research.com first create the object detection modal and I have provided how to create it, and how to work with and test it after the modal finishes.
 
+Be careful that some files should be placed on drive with the current code or simply change the code.
+
 After that, create the AI Road Tracking system and provide it with a clear video and the modal would do its work.  
+
