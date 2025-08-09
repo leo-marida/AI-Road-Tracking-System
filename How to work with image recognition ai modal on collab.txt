@@ -1,0 +1,125 @@
+# Cell 1: Clone YOLOv5 and install its requirements
+!git clone https://github.com/ultralytics/yolov5.git
+%cd yolov5
+!pip install -r requirements.txt
+print("\n✅ Environment ready.")
+
+
+
+!pip install roboflow
+
+from roboflow import Roboflow
+rf = Roboflow(api_key="lou5A7H5jH7uppUi8e35")
+project = rf.workspace("aidrivingmodal").project("ultimate_object_detection_modal-vvqmq")
+version = project.version(1)
+dataset = version.download("yolov5")
+
+
+
+# Cell 2: Mount Google Drive
+from google.colab import drive
+print("\n--- Connecting to Google Drive ---")
+drive.mount('/content/drive')
+
+
+
+
+
+Notes: 
+- To Test Your Own Image (like testPic.jpg):
+In the Colab file browser, navigate into the /content/yolov5/ folder.
+Drag and drop your testPic.jpg file from your computer into that folder.
+Go to Cell 3 and change one line:
+Generated python
+# Change this line:
+test_source_path = 'data/images/bus.jpg'
+# To this:
+test_source_path = 'testPic.jpg'
+
+- How to Use This Code
+Run your setup cells (cloning YOLO, installing requirements, mounting Drive).
+Upload a new test image or video to the /content/yolov5/ folder. For example, my_test_video.mp4.
+Change one line: In the code block above, change the test_source_path variable to point to your new file:
+Generated python
+test_source_path = 'my_test_video.mp4'
+
+
+
+
+#test the data via an image on your own:
+# Cell 3: Use your saved 70-epoch model to detect objects and display the result
+
+from IPython.display import Image, display
+import os
+
+# --- 1. Configuration: SET YOUR PATHS HERE ---
+# This is the path to your powerful 70-epoch model.
+# Make sure this path is exactly correct.
+saved_model_path = '/content/drive/MyDrive/My_AI_Driving_Models/best.pt'
+
+# This is the image we want to test.
+# Let's use a sample image first. LATER, you can upload your own.
+test_source_path = 'data/images/zidane.jpg' # A classic test image with people and ties
+#test_source_path = 'image.jpg' 
+# --- 2. Run Detection ---
+# This command uses your saved model to make a prediction.
+print(f"\n--- Running detection with your 70-epoch model on '{test_source_path}'... ---")
+# We add '--exist-ok' so you can re-run this cell on different images without an error.
+!python detect.py --weights {saved_model_path} --conf 0.4 --source {test_source_path} --exist-ok
+# --- 3. Display the Result ---
+# This code finds the output image from the latest detection run and displays it.
+try:
+    latest_detect_dir = sorted([d for d in os.listdir('runs/detect') if d.startswith('exp')])[-1]
+    result_image_path = os.path.join('runs/detect', latest_detect_dir, os.path.basename(test_source_path))
+    print(f"\n✅ Results saved in: runs/detect/{latest_detect_dir}")
+    print("Displaying prediction:")
+    display(Image(filename=result_image_path))
+
+except (IndexError, FileNotFoundError):
+    # This handles videos or cases where no image is produced.
+    print(f"\n✅ Detection complete. Results saved in: runs/detect/{latest_detect_dir}")
+    print("If testing a video, please download it from the file browser to view.")
+
+
+
+
+
+
+#test on a random image in the test data:
+
+# Cell 4: Test your 70-epoch model on a random image from the dataset's 'test' split
+
+from IPython.display import Image, display
+import os
+import random
+
+# --- 1. Configuration ---
+# Path to your permanently saved 70-epoch model.
+# Make sure this path is exactly correct.
+saved_model_path = '/content/drive/MyDrive/My_AI_Driving_Models/best.pt'
+
+# --- 2. RANDOMLY select an image from the 'test' split ---
+# The 'dataset.location' variable from Roboflow tells us where the data is.
+try:
+    test_images_dir = os.path.join(dataset.location, 'test/images')
+    random_test_image = random.choice(os.listdir(test_images_dir))
+    test_source_path = os.path.join(test_images_dir, random_test_image)
+
+    print(f"Randomly selected test image: {test_source_path}")
+    # --- 3. Run Detection ---
+    print(f"\n--- Running detection... ---")
+    !python detect.py --weights {saved_model_path} --conf 0.4 --source {test_source_path} --exist-ok
+    # --- 4. Display the Result ---
+    latest_detect_dir = sorted([d for d in os.listdir('runs/detect') if d.startswith('exp')])[-1]
+    result_image_path = os.path.join('runs/detect', latest_detect_dir, os.path.basename(test_source_path))
+    print(f"\n✅ Results saved in: runs/detect/{latest_detect_dir}")
+    print("Displaying prediction:")
+    display(Image(filename=result_image_path))
+
+except (NameError, IndexError, FileNotFoundError) as e:
+    print(f"\nAn error occurred: {e}")
+    print("Please check the following:")
+    print("1. Did the Roboflow download in Cell 2 complete successfully?")
+    print("2. Does your dataset have a 'test' split with images in it?")
+
+

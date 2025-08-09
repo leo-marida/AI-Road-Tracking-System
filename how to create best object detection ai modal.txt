@@ -1,0 +1,77 @@
+# Cell 1: Get YOLOv5 and Install Requirements
+print("--- Cloning YOLOv5 and installing requirements ---")
+!git clone https://github.com/ultralytics/yolov5.git
+%cd yolov5
+!pip install -r requirements.txt
+print("\n--- Setup complete ---")
+
+
+
+!pip install roboflow
+
+from roboflow import Roboflow
+rf = Roboflow(api_key="lou5A7H5jH7uppUi8e35")
+project = rf.workspace("aidrivingmodal").project("ultimate_object_detection_modal-vvqmq")
+version = project.version(1)
+dataset = version.download("yolov5")
+                
+
+
+
+import os
+print("--- Starting Training")
+run_name_sprint1 = 'Ultimate_Model_1'
+data_yaml_path = os.path.join(dataset.location, 'data.yaml')
+
+!python train.py \
+    --img 640 \
+    --batch 16 \
+    --epochs 100 \
+    --data {data_yaml_path} \
+    --weights yolov5m.pt \
+    --name {run_name_sprint1}
+
+
+
+SAVE best.pt to drive
+
+
+
+
+# Cell 5: Test the custom model on a new image!
+
+import os
+import random
+from IPython.display import Image, display
+
+# --- 1. Find the path to your new model's weights ---
+# The training script saves results in 'runs/train/exp', 'runs/train/exp2', etc.
+# We'll find the latest one.
+latest_run_dir = sorted([d for d in os.listdir('runs/train') if d.startswith('exp')])[-1]
+weights_path = os.path.join('runs/train', latest_run_dir, 'weights/best.pt')
+
+print(f"Using model weights from: {weights_path}")
+# --- 2. Find a random test image ---
+# The Roboflow 'dataset.location' variable still holds the path to our dataset.
+test_images_dir = os.path.join(dataset.location, 'test/images')
+random_test_image = random.choice(os.listdir(test_images_dir))
+test_image_path = os.path.join(test_images_dir, random_test_image)
+
+print(f"Testing on random image: {test_image_path}")
+# --- 3. Run the detection script ---
+# --weights: points to your new model's brain
+# --conf 0.4: sets the confidence threshold. Only show boxes if the model is at least 40% confident.
+# --source: the image we want to test on.
+!python detect.py --weights {weights_path} --conf 0.4 --source {test_image_path}
+
+# --- 4. Display the result ---
+# The detection script saves its output in 'runs/detect/exp', 'runs/detect/exp2', etc.
+latest_detect_dir = sorted([d for d in os.listdir('runs/detect') if d.startswith('exp')])[-1]
+result_image_path = os.path.join('runs/detect', latest_detect_dir, random_test_image)
+print("\nDisplaying prediction:")
+display(Image(filename=result_image_path))
+
+
+
+SAVE THE BEST.PT FILE INTO DRIVE 
+

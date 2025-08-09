@@ -1,0 +1,176 @@
+# Cell 1: Setup the Official YOLOv5 Environment and Norfair Tracker
+print("--- Setting up the environment ---")
+!git clone https://github.com/ultralytics/yolov5.git
+%cd yolov5
+!pip install -r requirements.txt -q
+!pip install norfair -q
+print("\n✅ Environment ready.")
+
+
+
+
+# Cell 2: Mount Google Drive
+from google.colab import drive
+print("\n--- Connecting to Google Drive ---")
+drive.mount('/content/drive')
+
+
+
+
+
+%%writefile track_simple.py
+import torch
+import numpy as np
+import cv2
+from utils.general import non_max_suppression, scale_boxes
+from utils.plots import Annotator, colors
+from models.common import DetectMultiBackend
+from norfair import Detection, Tracker
+import math
+
+# --- letterbox function to handle image resizing ---
+def letterbox(im, new_shape=(640, 640), color=(114, 114, 114), auto=True, scaleFill=False, scaleup=True, stride=32):
+    shape = im.shape[:2]
+    if isinstance(new_shape, int):
+        new_shape = (new_shape, new_shape)
+    r = min(new_shape[0] / shape[0], new_shape[1] / shape[1])
+    if not scaleup:
+        r = min(r, 1.0)
+    ratio = r, r
+    new_unpad = int(round(shape[1] * r)), int(round(shape[0] * r))
+    dw, dh = new_shape[1] - new_unpad[0], new_shape[0] - new_unpad[1]
+    if auto:
+        dw, dh = np.mod(dw, stride), np.mod(dh, stride)
+    elif scaleFill:
+        dw, dh = 0.0, 0.0
+        new_unpad = (new_shape[1], new_shape[0])
+        ratio = new_shape[1] / shape[1], new_shape[0] / shape[0]
+    dw /= 2
+    dh /= 2
+    if shape[::-1] != new_unpad:
+        im = cv2.resize(im, new_unpad, interpolation=cv2.INTER_LINEAR)
+    top, bottom = int(round(dh - 0.1)), int(round(dh + 0.1))
+    left, right = int(round(dw - 0.1)), int(round(dw + 0.1))
+    im = cv2.copyMakeBorder(im, top, bottom, left, right, cv2.BORDER_CONSTANT, value=color)
+    return im, ratio, (dw, dh)
+
+# --- Main Tracking Function ---
+def run_tracker(weights, source, conf_thres=0.4, iou_thres=0.45, img_size=640):
+    # --- 1. Setup ---
+    device = torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')
+    print(f'Using device: {device}')
+    model = DetectMultiBackend(weights, device=device, dnn=False, data=None, fp16=False)
+    names = model.names
+    stride = int(model.stride)
+
+    # --- 2. Setup Video ---
+    cap = cv2.VideoCapture(source)
+    frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    
+    output_path = 'runs/track_output.mp4'
+    import os
+    os.makedirs(os.path.dirname(output_path), exist_ok=True)
+    fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+    out = cv2.VideoWriter(output_path, fourcc, fps, (frame_width, frame_height))
+
+    # --- 3. Setup Norfair Tracker ---
+    tracker = Tracker(distance_function="iou", distance_threshold=0.7)
+
+    # --- 4. The Main Loop ---
+    frame_count = 0
+    while(cap.isOpened()):
+        ret, frame = cap.read()
+        if not ret:
+            break
+
+        # --- Prepare frame for YOLO ---
+        img = letterbox(frame, img_size, stride=stride, auto=True)[0]
+        img = img.transpose((2, 0, 1))[::-1]
+        img = np.ascontiguousarray(img)
+        img = torch.from_numpy(img).to(device)
+        img = img.half() if model.fp16 else img.float()
+        img /= 255.0
+        if len(img.shape) == 3:
+            img = img[None]
+
+        # --- 5. Run Inference ---
+        pred = model(img, augment=False, visualize=False)
+        pred = non_max_suppression(pred, conf_thres, iou_thres, classes=None, agnostic=False, max_det=1000)
+
+        # --- 6. Convert to Norfair Detections ---
+        norfair_detections = []
+        for i, det in enumerate(pred):
+            det = det.cpu()
+            if len(det):
+                det[:, :4] = scale_boxes(img.shape[2:], det[:, :4], frame.shape).round()
+                for *xyxy, conf, cls in reversed(det):
+                    # --- FIX 1: Give Norfair a flat [x1, y1, x2, y2] array ---
+                    box = np.array(xyxy)
+                    norfair_detections.append(
+                        Detection(points=box, scores=np.array([conf.item()]), label=names[int(cls)])
+                    )
+
+        # --- 7. Update Tracker ---
+        tracked_objects = tracker.update(detections=norfair_detections)
+        
+        # --- 8. Draw and Save ---
+        annotator = Annotator(frame, line_width=2, font_size=10)
+        for obj in tracked_objects:
+            # --- FIX 2: Flatten Norfair's output for the annotator ---
+            # Norfair's obj.estimate is [[x1,y1],[x2,y2]], so we flatten it
+            box = obj.estimate.flatten().astype(int)
+            label = f"{obj.label} ID: {obj.id}"
+            annotator.box_label(box, label, color=colors(obj.id, True))
+        
+        annotated_frame = annotator.result()
+        out.write(annotated_frame)
+        
+        frame_count += 1
+        print(f'Processed frame {frame_count}', end='\r')
+
+    # --- 9. Cleanup ---
+    cap.release()
+    out.release()
+    print(f"\n✅ Tracking complete. Video saved to {output_path}")
+
+# --- Argument Parsing ---
+if __name__ == '__main__':
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--weights', type=str, required=True, help='path to your best.pt model')
+    parser.add_argument('--source', type=str, required=True, help='path to your test video')
+    parser.add_argument('--conf-thres', type=float, default=0.4, help='confidence threshold')
+    parser.add_argument('--img-size', type=int, default=640, help='inference size (pixels)')
+    args = parser.parse_args()
+    
+    run_tracker(args.weights, args.source, args.conf_thres, img_size=args.img_size)
+
+print("Final corrected tracking script 'track_simple.py' created successfully.")
+
+
+
+
+
+# Cell 4: Run the Custom Tracking Script
+
+# --- 1. Configuration ---
+# The path to your permanently saved perception model
+saved_model_path = '/content/drive/MyDrive/My_AI_Driving_Models/best_new.pt'
+
+# The path to the test video you uploaded
+test_video_path = '/content/drive/MyDrive/My_AI_Driving_Models/driving_video.mp4'
+
+
+# --- 2. Run Our Custom Tracking Script ---
+print("\n--- Starting object tracking with our custom script... ---")
+# This command uses our new 'track_simple.py' script
+!python track_simple.py \
+    --weights "{saved_model_path}" \
+    --source "{test_video_path}" \
+    --conf-thres 0.4
+
+
+
+
